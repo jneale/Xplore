@@ -17,7 +17,6 @@ Use one of the utilities to make development activities easier.
 * Built in regular expression testing tool
 * Built in table explorer
 * Built in log viewer
-* Tested to be compatible with ServiceNow Madrid release
 
 ## The Interface
 

@@ -489,7 +489,15 @@
                               class="form-control" tabindex="1" />
                         </div>
                       </div>
-                      <p><code>user_data.match(<span id="regex_code"></span>)</code></p>
+                      <div class="regex-code">
+                        <div class="btn-group btn-group-xs pull-right" role="group">
+                          <button type="button" class="btn btn-default active" data-notation="literal"
+                              title="Show as a regular expression literal">/.../</button>
+                          <button type="button" class="btn btn-default" data-notation="regexp"
+                              title="Show as a RegExp call">RegExp</button>
+                        </div>
+                        <code>user_data.match(<span id="regex_code"></span>)</code>
+                      </div>
                     </div>
                     <div class="col-sm-6 col-xs-12">
                       <h4>Test String</h4>

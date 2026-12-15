@@ -1,6 +1,30 @@
 # Xplore: Developer Toolkit
 A toolkit for every ServiceNow developer.
 
+### Version 5.03 - December 15, 2026
+* Built on Australia and tested on Brazil.
+* The latest ECMAScript mode setting now switches ES12 mode on for the script include Xplore runs from, so ES2021 code runs without changing the record by hand.
+* Scripts using ECMAScript 2021 syntax now pass the syntax check when the latest ECMAScript mode is on.
+* Fixed the syntax check accepting ES2021 code on Brazil when the latest ECMAScript mode is off.
+* A script the platform will not run now shows an error instead of returning null.
+* Editor linting now follows the latest ECMAScript mode setting.
+* Improved security: requests to the server are now checked against the user's session. If you are logged out, reload Xplore after logging back in.
+* Fixed a failed run leaving the timer running. The output now says why the request failed.
+* Added a notification when any other server call fails.
+* Fixed the node log link on Brazil.
+* Fixed the regular expression tester locking up on expressions that can match nothing, such as `a*`.
+* Fixed the regular expression tester showing "No match" on the server for those expressions.
+* The regular expression tester now shows the code for the expression, as a literal or a `new RegExp()` call.
+* The regular expression tester now runs on paste and drop as well as typing, and responds sooner.
+* The regular expression tester now shows the number of matches, and "No match" is no longer shown as an error.
+* Fixed regular expression errors dropping `<` and other HTML characters from the expression.
+* Added a message when a server regular expression test fails.
+* Fixed an extra "Property access error" line for each number or boolean property when calling `new snd_Xplore().xplore()` from a script.
+* Log calls given a number, boolean or other non-string value now show it as text. Objects and arrays are still shown as JSON.
+* Fixed `{0}` style placeholders in a log message being replaced with "undefined" when no value was given.
+* Removed the snd_Xplore_spec script include. The test spec is in the repository.
+* Added notes for contributors.
+
 ### Version 5.02 - February 12, 2025
 * Removed use of CDN's; dependencies are all local.
 * Added toolbar to script editor for common actions including find and replace.

@@ -1,7 +1,7 @@
 /*!
-  Spoke specification for snd_Xplore
+  Test specification for snd_Xplore
 */
-describe('Xplore - the wonder tool', function () {
+describe('snd_Xplore', function () {
 
   if (typeof snd_Xplore !== 'function') {
     fail('snd_Xplore was not found.');
@@ -39,6 +39,47 @@ describe('Xplore - the wonder tool', function () {
     it('has a complete method for finishing the reporter', function () {
       this.reporter.complete();
       expect(this.reporter.report.status).toBe('finished');
+    });
+  });
+
+  describe('PrintReporter', function () {
+    it('prints the object, its properties and a completion line', function () {
+      // The reporter prints with gs.debug, which cannot be read back, so watch its print method.
+      var print = spyOn(snd_Xplore.PrintReporter.prototype, 'print');
+
+      new snd_Xplore().xplore({foo: 'bar'});
+
+      // The number of lines depends on the platform: it adds replaceAll to
+      // every string, and Xplore reports that as a property of foo.
+      expect(print.calls.count()).toBeGreaterThan(2);
+      expect(print.calls.first().args[0]).toContain('Xplore:');
+      expect(print.calls.argsFor(1)[0]).toContain('foo');
+      expect(print.calls.mostRecent().args[0]).toBe('Complete.');
+    });
+  });
+
+  describe('PrettyPrinter', function () {
+    beforeEach(function () {
+      this.printer = new snd_Xplore.PrettyPrinter();
+    });
+
+    it('puts quotes around a string', function () {
+      expect(this.printer.String('bar')).toBe('"bar"');
+    });
+
+    it('leaves the quotes off when asked', function () {
+      this.printer.noQuotes(true);
+      expect(this.printer.String('bar')).toBe('bar');
+    });
+
+    it('does not quote an object type such as [object Object]', function () {
+      expect(this.printer.String('[object Object]')).toBe('[object Object]');
+    });
+
+    it('prints booleans and numbers as text', function () {
+      expect(this.printer.Boolean(true)).toBe('true');
+      expect(this.printer.Boolean(false)).toBe('false');
+      expect(this.printer.Number(5)).toBe('5');
     });
   });
 
@@ -111,62 +152,118 @@ describe('Xplore - the wonder tool', function () {
     });
 
     describe('getOutputMessages', function () {
+
+      /**
+       * Check that a message ends with some text. getOutputMessages puts the
+       * date in front of every message, so the text cannot be compared exactly.
+       *
+       * @param {string} message - The message from getOutputMessages.
+       * @param {string} text - The text the message was created with.
+       * @returns {boolean}
+       */
+      function endsWith(message, text) {
+        message = '' + message;
+        return message.length >= text.length &&
+            message.indexOf(text, message.length - text.length) !== -1;
+      }
+
+      /**
+       * Get the messages of the given types, in the order they were captured.
+       *
+       * @param {Object[]} messages - The messages from getOutputMessages.
+       * @param {string[]} types - The types to keep, e.g. ['info', 'error'].
+       * @returns {Object[]}
+       */
+      function ofType(messages, types) {
+        var ret = [];
+        for (var i = 0; i < messages.length; i++) {
+          if (types.indexOf('' + messages[i].type) > -1) {
+            ret.push(messages[i]);
+          }
+        }
+        return ret;
+      }
+
+      /**
+       * Mark the current spec as pending if this session does not keep the
+       * messages from gs.addInfoMessage. A runner that works in a background
+       * session drops them, so there is nothing to capture.
+       */
+      function needsSessionMessages() {
+        var kept;
+        gs.addInfoMessage('snd_Xplore_spec');
+        kept = gs.getInfoMessages().toArray().length > 0;
+        gs.flushMessages();
+        if (!kept) {
+          pending('This session does not keep gs.addInfoMessage messages.');
+        }
+      }
+
+      beforeEach(function () {
+        // getOutputMessages flushes the platform's messages but never empties
+        // the logs Xplore captured itself, so start each spec without either.
+        snd_Xplore._gslogs = [];
+        snd_Xplore.getOutputMessages();
+      });
+
       it('can capture gs.addInfoMessage and gs.addErrorMessage', function () {
+        needsSessionMessages();
+
         gs.addInfoMessage('Testing Xplore');
         gs.addErrorMessage('Testing Xplore');
 
-        var logs = snd_Xplore.getOutputMessages();
-        var found = 0;
-        for (var i = 0; i < logs.length; i++) {
-          if ((logs[i].type == 'error' || logs[i].type == 'info') && logs[i].message == 'Testing Xplore') {
-            found++;
-          }
-        }
-        expect(found).toBe(2);
+        var messages = snd_Xplore.getOutputMessages();
+        var info = ofType(messages, ['info']);
+        var error = ofType(messages, ['error']);
+
+        expect(info.length).toBe(1);
+        expect(error.length).toBe(1);
+        expect(endsWith(info[0].message, 'Testing Xplore')).toBe(true);
+        expect(endsWith(error[0].message, 'Testing Xplore')).toBe(true);
       });
 
       it('flushes the messages once they have been captured', function () {
+        needsSessionMessages();
+
+        gs.addInfoMessage('Testing Xplore');
+
+        expect(snd_Xplore.getOutputMessages().length).toBeGreaterThan(0);
         expect(snd_Xplore.getOutputMessages().length).toBe(0);
       });
 
-      it('can capture log messages (when session debug is enabled)', function () {
-        var transaction = GlideTransaction.get();
-        GlideSessionDebug.enable(transaction);
+      it('can capture the log calls that Xplore swaps into a script', function () {
+        // With "fix gs logging" on, gs.print, gs.info and the rest in the
+        // user's script are replaced with these before the script runs.
+        var expected = [
+          ['-1', 'print Xplore'],
+          ['-1', 'log Xplore'],
+          ['-1', 'debug Xplore'],
+          ['0', 'info Xplore'],
+          ['1', 'warn Xplore'],
+          ['2', 'error Xplore']
+        ];
+        var logs, i;
 
-        gs.debug('Testing Xplore');
+        snd_Xplore.gsprint('print Xplore');
+        snd_Xplore.gslog('log Xplore', 'snd_Xplore_spec');
+        snd_Xplore.gsdebug('debug {0}', 'Xplore');
+        snd_Xplore.gsinfo('info {0}', 'Xplore');
+        snd_Xplore.gswarn('warn {0}', 'Xplore');
+        snd_Xplore.gserror('error {0}', 'Xplore');
 
-        var messages = snd_Xplore.getOutputMessages();
-        expect(messages.length).toBe(1);
-        expect(messages[0].type).toBe('log');
-        expect(messages[0].message).toContain('Testing Xplore');
+        logs = ofType(snd_Xplore.getOutputMessages(), ['-1', '0', '1', '2']);
 
-        GlideSessionDebug.disable(transaction);
+        expect(logs.length).toBe(expected.length);
+        for (i = 0; i < expected.length && i < logs.length; i++) {
+          expect(logs[i].type).toBe(expected[i][0]);
+          expect(endsWith(logs[i].message, expected[i][1])).toBe(true);
+        }
       });
 
     });
   });
 
-  describe('PrintReporter');
-
-  describe('PrettyPrinter');
-
-  describe('object exploration using snd_Xplore', function () {
-    it('has a print reporter', function () {
-      var transaction = GlideTransaction.get();
-      GlideSessionDebug.enable(transaction);
-
-      // this is where a spy would be useful
-      var xplore = new snd_Xplore();
-      xplore.xplore({foo: 'bar'});
-
-      var messages = snd_Xplore.getOutputMessages();
-
-      // begin, result, complete
-      expect(messages.length).toBe(3);
-
-      GlideSessionDebug.disable(transaction);
-    });
-
+  describe('xplore', function () {
     it('has an object reporter', function () {
 
       var xplore = new snd_Xplore();

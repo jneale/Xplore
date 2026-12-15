@@ -785,9 +785,13 @@ snd_Xplore.PrintReporter.prototype.begin = function (result) {
 
 /**
  * Called each time a property of the object is evaluated.
- * @param {Object} result A result object
+ *
+ * @param {Object} [result] - A result object, or null when the object has no properties.
+ * @param {string[]} path - The path to the property.
+ * @returns {void}
  */
 snd_Xplore.PrintReporter.prototype.result = function (result, path) {
+  if (!result) return;
   path = path.length ? path.join('.') + '.' : '';
   this.print('[' + result.type + '] ' + path + result.name + ' = ' + result.string);
 };
@@ -1078,14 +1082,21 @@ snd_Xplore._gslogMessage = function (level, msg, source, params) {
   tmp.type = level;
   tmp.source = source;
   if (typeof msg === 'string') {
-  if (Array.isArray(params)) {
-    msg = snd_Xplore.substitute(msg, params);
+    if (Array.isArray(params)) {
+      msg = snd_Xplore.substitute(msg, params);
+    } else {
+      tmp.is_json = snd_Xplore.isJson(msg);
+    }
   } else {
-    tmp.is_json = snd_Xplore.isJson(msg);
-  }
-  } else {
-    tmp.is_json = true;
-    msg = JSON.stringify(msg, null, 2);
+    // Only plain objects and arrays are shown as JSON. JSON.stringify gives {} for
+    // anything else, such as a GlideElement, so those are shown as their string value.
+    var type_name = snd_Xplore.getType(msg).name;
+    if (type_name == 'Object' || type_name == 'Array') {
+      tmp.is_json = true;
+      msg = JSON.stringify(msg, null, 2);
+    } else {
+      msg = '' + msg;
+    }
   }
   //tmp.message = time + ': ' + (tmp.is_json ? '\n' : '') + msg;
   tmp.message = msg;
@@ -1123,7 +1134,7 @@ snd_Xplore.notice = function (msg) {
 };
 snd_Xplore.substitute = function substitute(msg, params) {
   return msg.replace(/{(\d)}/g, function (m, index) {
-    return params.length > index ? params[index] : m;
+    return params[index] !== undefined ? params[index] : m;
   });
 };
 

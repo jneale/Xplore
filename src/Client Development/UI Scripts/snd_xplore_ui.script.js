@@ -9,6 +9,18 @@ $.ajaxSetup({
   }
 });
 
+/**
+ * Tell the user when a call to the Xplore processor fails. Run, logs and
+ * regex are left out because they report their own failures.
+ */
+$(document).ajaxError(function (event, xhr, settings) {
+  var match = /^\/snd_xplore\.do\?action=(\w+)/.exec(settings.url);
+  var action = match ? match[1] : '';
+  var detail = xhr.status ? 'HTTP ' + xhr.status : 'no response';
+  if (!action || action == 'run' || action == 'logs' || action == 'regex') return;
+  snd_xplore_util.simpleNotification('Server call failed: ' + action + ' (' + detail + ')');
+});
+
 // Delay a function, overriding any previous calls for the same id
 var delay = (function () {
   var timers = {};
@@ -399,17 +411,41 @@ var snd_xplore_regex_util = (function () {
     $error_panel.hide();
     $intro_panel.fadeIn();
   }
+
   function showError(text) {
-    $('#regex_error').empty().append(text);
+    $('#regex_error').text(text);
     $intro_panel.hide();
     $match_panel.hide();
     $group_panel.hide();
     $error_panel.fadeIn();
   }
-  function showResult(matches, groups) {
+
+  /**
+   * Get the heading for the match panel.
+   *
+   * @param {number} count - The number of matches found.
+   * @returns {string}
+   */
+  function getMatchTitle(count) {
+    if (count === 0) return 'No match';
+    if (count === 1) return '1 match';
+    return count + ' matches';
+  }
+
+  /**
+   * Show the result of a test that ran without an error.
+   *
+   * @param {string} matches - The test string as HTML, with each match highlighted.
+   * @param {string} groups - The match groups as HTML, or an empty string for none.
+   * @param {number} count - The number of matches found.
+   */
+  function showResult(matches, groups, count) {
     $intro_panel.hide();
     $error_panel.hide();
-    $result.empty().append(matches);
+    $match_panel.toggleClass('panel-success', count > 0);
+    $match_panel.toggleClass('panel-default', count === 0);
+    $match_panel.find('.panel-title').text(getMatchTitle(count));
+    $result.empty().append(matches).toggle(count > 0);
     $match_panel.fadeIn();
     if (groups) {
       $result_groups.empty().append(groups);
@@ -442,7 +478,7 @@ var snd_xplore_regex_util = (function () {
   })();
 
   snd_xplore.regex.addEvent('done', function(result) {
-    var matchHtml, groupHtml;
+    var matchHtml, groupHtml, count = 0;
     if (result) {
       if (result.error) {
         showError(result.error);
@@ -451,6 +487,7 @@ var snd_xplore_regex_util = (function () {
         $.each(result.matches, function (i, item) {
           item.text = escapeHtml(item.text);
           if (item.type == 'match') {
+			count++;
             matchHtml += '<span class="bg-success text-success">' + item.text + '</span>';
           } else {
             matchHtml += item.text;
@@ -469,7 +506,7 @@ var snd_xplore_regex_util = (function () {
             });
           }
         }
-        showResult(matchHtml, groupHtml);
+        showResult(matchHtml, groupHtml, count);
       } else {
         showError('No result was given.');
       }
@@ -479,6 +516,72 @@ var snd_xplore_regex_util = (function () {
     $('#regex_loading').hide();
   });
 
+  /**
+   * Write an expression as a regular expression literal.
+   *
+   * @param {string} expression - The pattern as typed, which is what RegExp is given.
+   * @param {string} options - The flags.
+   * @returns {string} The literal, for example /a\/b/g
+   */
+  function toRegexLiteral(expression, options) {
+    var result = '';
+    var i;
+    for (i = 0; i < expression.length; i++) {
+      if (expression.charAt(i) === '\\') {
+        // An escaped character is kept as it is.
+        result += expression.substr(i, 2);
+        i++;
+      } else if (expression.charAt(i) === '/') {
+        result += '\\/';
+      } else {
+        result += expression.charAt(i);
+      }
+    }
+    return '/' + result + '/' + options;
+  }
+
+  /**
+   * Write an expression as a RegExp constructor call.
+   *
+   * @param {string} expression - The pattern as typed.
+   * @param {string} options - The flags.
+   * @returns {string} The call, for example new RegExp('a\\.b', 'g')
+   */
+  function toRegExpCall(expression, options) {
+    var pattern = expression.replace(/\\/g, '\\\\').replace(/'/g, '\\\'');
+    return 'new RegExp(\'' + pattern + '\'' + (options ? ', \'' + options + '\'' : '') + ')';
+  }
+
+  var notation = 'literal';
+
+  /**
+   * Show the expression in the chosen notation, or hide it when there is none.
+   *
+   * @returns {void}
+   */
+  function showCode() {
+    var expression = $('#regex').val();
+    var options = $('#regex_options').val();
+    var $code = $('#regex_code');
+
+    if (!expression) {
+      $code.hide();
+      return;
+    }
+    if (notation == 'regexp') {
+      $code.text(toRegExpCall(expression, options)).show();
+    } else {
+      $code.text(toRegexLiteral(expression, options)).show();
+    }
+  }
+
+  // Switch between the literal and the RegExp call.
+  $('#regex_pane .regex-code button').on('click', function () {
+    notation = $(this).data('notation');
+    $(this).addClass('active').siblings().removeClass('active');
+    showCode();
+  });
+
   // setup the handler to run the regex when the user edits something
   var run = (function () {
     var cache = '';
@@ -486,10 +589,10 @@ var snd_xplore_regex_util = (function () {
       var expression = $('#regex').val();
       var input = $('#regex_input').val();
       var options = $('#regex_options').val();
-      var $code = $('#regex_code');
+
+      showCode();
 
       if (!expression || !input) {
-        $code.hide();
         showIntro();
         return;
       }
@@ -498,8 +601,6 @@ var snd_xplore_regex_util = (function () {
         return;
       }
       cache = input + expression + options;
-
-      $code.text('/' + expression + '/' + options).show();
 
       snd_xplore.regex({
         expression: expression,
@@ -1318,6 +1419,31 @@ $(function () {
     return extra_keys;
   }
 
+  /**
+   * Get the editor's lint settings, using the ES latest setting to choose the
+   * language version JSHint checks against.
+   *
+   * @returns {Object} The value for CodeMirror's lint option.
+   */
+  function getLintConfig() {
+    return {
+      options: {
+        asi: true,
+        smarttabs: true,
+        esversion: $('#use_es_latest').is(':checked') ? 11 : 5
+      },
+      getAnnotations: function (text, options, cm) {
+        var line_count = text.trim().split('\n').length;
+        var errors = CodeMirror.lint.javascript(text, options);
+        return errors.filter(function (e) {
+          if (e.from.line + 1 < line_count) return true;
+          if (e.message.match(/Expected an assignment/i)) return false;
+          return true;
+        });
+      }
+    };
+  }
+
   function setupScriptEditor() {
     var cm;
 
@@ -1329,20 +1455,7 @@ $(function () {
       lineWrapping: true,
       foldGutter: true,
       gutters: ["CodeMirror-linenumbers", "CodeMirror-lint-markers", "CodeMirror-foldgutter"],
-      lint: {
-        asi: true,
-        smarttabs: true,
-        options: {},
-        getAnnotations: function (text, errors, cm) {
-          var line_count = text.trim().split('\n').length;
-          var errors = CodeMirror.lint.javascript(text);
-          return errors.filter(function (e) {
-            if (e.from.line + 1 < line_count) return true;
-            if (e.message.match(/Expected an assignment/i)) return false;
-            return true;
-          });
-        }
-      },
+      lint: getLintConfig(),
       indentUnit: parseInt($('#setting_editor_tab_size').val(), 10),
       tabSize: parseInt($('#setting_editor_tab_size').val(), 10),
       matchBrackets: true,
@@ -1529,6 +1642,11 @@ $(function () {
 
   });
 
+  // Re-lint with the right language version when ES latest is switched.
+  $('#use_es_latest').on('change', function () {
+    snd_xplore_editor.setOption('lint', getLintConfig());
+  });
+
   // handle the run button clicking
   $('#xplore_btn').click(function () {
     snd_xplore_util.executeNew();
@@ -1666,8 +1784,8 @@ $(function () {
   }
 
   // regex input trigger
-  $('#regex,#regex_options,#regex_input').on('keyup', function () {
-    delay('testRegex', snd_xplore_regex_util.run, 700);
+  $('#regex,#regex_options,#regex_input').on('input', function () {
+    delay('testRegex', snd_xplore_regex_util.run, 400);
   });
 
   // table input trigger

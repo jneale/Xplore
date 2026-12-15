@@ -147,6 +147,13 @@ var snd_xplore = (function () {
     // code: string
     // breadcrumb: array
 
+    /**
+     * Add the server's log messages to the result of a run that failed or
+     * returned nothing, then report it.
+     *
+     * @param {Object} xhr - The failed request, or an empty object if the request itself succeeded.
+     * @param {Object} result - The result to report, already holding the reason. See psuedoResult().
+     */
     function enrichWithLogs(xhr, result) {
       $.ajax({
         type: 'GET',
@@ -154,17 +161,16 @@ var snd_xplore = (function () {
         dataType: 'json'
       })
       .done(function (data) {
-        data.result.messages = result.messages.concat(data.result.messages);
-        result = data.result;
-        if (xhr.responseText) {
-          message(result, '1', xhr.responseText); // 1 = warning
+        if (data && data.result) {
+          data.result.messages = result.messages.concat(data.result.messages);
+          result = data.result;
         } else {
-          message(result, 'error', 'Request failed.');
+          message(result, 'error', 'Automatic log retrieval failed.');
         }
+        if (xhr.responseText) message(result, '1', xhr.responseText); // 1 = warning
         params.reporter.done(result);
       })
       .fail(function () {
-        var result = result || psuedoResult();
         message(result, 'error', 'Automatic log retrieval failed.');
         if (xhr.responseText) message(result, '1', xhr.responseText); // 1 = warning
         params.reporter.done(result);
@@ -206,7 +212,16 @@ var snd_xplore = (function () {
 
       params.reporter.done(result);
     })
-    .fail(enrichWithLogs);
+    .fail(function (xhr, status) {
+      var result = psuedoResult();
+      message(result, 'error', getFailureMessage(xhr, status));
+      if (xhr.status == 401) {
+        // The logs call would be refused for the same reason.
+        params.reporter.done(result);
+        return;
+      }
+      enrichWithLogs(xhr, result);
+    });
   }
 
   function psuedoResult() {
@@ -219,6 +234,30 @@ var snd_xplore = (function () {
       results: [],
       messages: []
     };
+  }
+
+  /**
+   * Describe why a request to the server failed.
+   *
+   * @param {Object} xhr - The failed jQuery request.
+   * @param {string} status - jQuery's reason, such as 'error' or 'parsererror'.
+   * @returns {string}
+   */
+  function getFailureMessage(xhr, status) {
+    var http = 'HTTP ' + xhr.status;
+    if (!xhr.status) {
+      return 'No response from the server. The connection may have dropped, or the ' +
+          'request was blocked.';
+    }
+    if (xhr.status == 401) {
+      return 'The server refused the request (' + http + '). Your session has expired or ' +
+          'the session token was not accepted. Reload the page.';
+    }
+    if (status == 'parsererror') {
+      return 'The server responded, but not with a result (' + http + '). Your session ' +
+          'may have expired. Reload the page.';
+    }
+    return 'The server returned an error (' + http + ').';
   }
 
   function message(result, type, value, is_json) {
@@ -315,10 +354,8 @@ snd_xplore.regex = (function () {
     if (result) {
       if (result.error) {
         data.error = result.error;
-      } else if (!result.error && !result.matches.length) {
-        data.error = 'No match.';
       } else {
-          data = processResult(result);
+        data = processResult(result);
       }
     } else {
       data.error = 'ParseError: No regex result to process.';
@@ -392,12 +429,13 @@ snd_xplore.regex = (function () {
           error: '' + e
         };
       }
-      while ((m = regex.exec(input))) {
+      while ((m = regex.exec(input)) !== null) {
         matches.push({
           index: m.index,
           length: m[0].length
         });
         groups.push(m.slice(1));
+		if (m[0].length === 0) regex.lastIndex++; // prevent empty match causing infinite loop
         if (!loop) break;
       }
     }
@@ -450,6 +488,8 @@ snd_xplore.regex = (function () {
       fail(function (xhr, status) {
         if (status != 'abort') {
           snd_log('Server regex call failed.');
+          error('The server did not return a result (' + status + ', HTTP ' + xhr.status +
+              '). Reload the page if your session has expired.');
         }
       });
     };

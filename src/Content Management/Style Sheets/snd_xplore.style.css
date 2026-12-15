@@ -343,6 +343,12 @@ sup .label-as-badge {
   padding: 4px;
   background: transparent;
 }
+#regex_pane .regex-code {
+  clear: both;
+  overflow: hidden;
+  padding-left: 20px;
+  margin-bottom: 10px;
+}
 #regex_match, #regex_group {
   white-space: pre-wrap;
   word-wrap: break-word;

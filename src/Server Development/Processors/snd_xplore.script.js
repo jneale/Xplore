@@ -147,7 +147,7 @@ ActionList.prototype._evalRegex = function _evalRegex(input, expression, options
         error: ('' + e).split(':').pop()
       };
     }
-    while ((m = regex.exec(input))) {
+    while ((m = regex.exec(input)) !== null) {
       matches.push({
         index: m.index,
         length: m[0].length
@@ -157,6 +157,7 @@ ActionList.prototype._evalRegex = function _evalRegex(input, expression, options
           a.push(m[i] || ''); // prevent null when an alternative group is not matched
       }
       groups.push(a);
+      if (m[0].length === 0) regex.lastIndex++; // prevent empty match causing infinite loop
       if (!loop) break;
     }
   }
@@ -502,6 +503,7 @@ XploreRunner.prototype.logRequest = function logRequest(code, scope) {
 **/
 XploreRunner.prototype.validateScript = function validateScript(script, scope, options) {
   var validator = new JSValidator();
+  var script_include = this.getUserScriptInclude(options);
   validator.getParameter = function getParameter(name) {
     if (name == 'sysparm_js_expression') {
       return script;
@@ -518,8 +520,16 @@ XploreRunner.prototype.validateScript = function validateScript(script, scope, o
       gs.addErrorMessage('Unable to validate JS with scope ' + scope + '; sys_scope record not found.');
       return 'global';
 	}
+    // Brazil only honours sysparm_use_es_latest when it knows which record is being checked.
+    if (name == 'sysparm_table') {
+      return script_include.getTableName();
+    }
+    if (name == 'sysparm_id') {
+      return script_include.getUniqueValue();
+    }
     if (name == 'sysparm_use_es_latest') {
-      return options.use_es_latest;
+      // JSValidator compares this with the string 'true'
+      return '' + options.use_es_latest;
     }
   };
 
@@ -613,6 +623,50 @@ XploreRunner.prototype.getRunScope = function getRunScope(scope_name) {
 };
 
 /**
+ * Make the "Turn on ECMAScript 2021 (ES12) mode" toggle of the user script
+ * include match the Xplore option. The platform keeps the toggle in
+ * sys_es_latest_script, not on the script include, and a script include that
+ * Xplore created has no entry there.
+ *
+ * @param {GlideRecord} script_include - The user script include the script runs from.
+ * @param {boolean} use_es_latest - True if the script should run in ES12 mode.
+ */
+XploreRunner.prototype.setEsLatest = function setEsLatest(script_include, use_es_latest) {
+  var gr, exists, saved;
+
+  // Releases before Xanadu have no per-script toggle.
+  if (!gs.tableExists('sys_es_latest_script')) return;
+
+  use_es_latest = !!use_es_latest;
+
+  gr = new GlideRecord('sys_es_latest_script');
+  gr.addQuery('id', '=', script_include.getUniqueValue());
+  gr.setLimit(1);
+  gr.query();
+  exists = gr.next();
+
+  // An entry is only needed once the mode has been switched on.
+  if (!exists && !use_es_latest) return;
+  if (exists && /^(1|true)$/.test('' + gr.getValue('use_es_latest')) == use_es_latest) return;
+
+  if (!exists) {
+    gr.initialize();
+    gr.setValue('id', script_include.getUniqueValue());
+    gr.setValue('table', script_include.getTableName());
+  }
+  gr.setValue('use_es_latest', use_es_latest);
+
+  gr.setWorkflow(false); // prevent adding to update set
+  gr.setUseEngines(false); // prevent version control
+
+  saved = exists ? gr.update() : gr.insert();
+  if (!saved) {
+    snd_Xplore.notice('Unable to switch ES12 mode ' + (use_es_latest ? 'on' : 'off') +
+        ' for script include ' + script_include.getValue('name') + '. Change it on the record.');
+  }
+};
+
+/**
   summary:
     Run Xplore on a script in a scoped environment
   script: String
@@ -623,6 +677,9 @@ XploreRunner.prototype.getRunScope = function getRunScope(scope_name) {
 XploreRunner.prototype.runScopedScript = function runScopedScript(script, options) {
   var gr = this.getUserScriptInclude(options);
   var result;
+
+  this.setEsLatest(gr, options.use_es_latest);
+
   try {
     gr.script = 'try {' + script + '\n} catch (e) { global.snd_Xplore.$caught = true; e; }';
 
@@ -1030,17 +1087,23 @@ function XploreTableHierarchy(table, options) {
     }
   }
 
+  /**
+   * Check that an action request came from the Xplore page.
+   *
+   * The page sends the session token as the X-UserToken header on every AJAX call.
+   * A request forged from another site cannot set that header, and a link cannot
+   * send one at all. A page load has no action and is never checked, so
+   * snd_xplore.do can still be opened directly.
+   *
+   * @param {string} action - The action requested.
+   * @returns {boolean} True when the request carries this session's token.
+   */
   function isValidRequest(action) {
-    return true; // override for time being
-    // prevent CSRF
-    /*var i;
-    if (params.sysparm_ck) {
-      return params.sysparm_ck == MACRO_VARS.SYSPARM_CK;
-    }
+    var i;
     for (i = 0; i < NO_CSRF_CHECK.length; i++) {
       if (NO_CSRF_CHECK[i] == action) return true;
     }
-    return false;*/
+    return '' + g_request.getHeader('X-UserToken') == '' + gs.getSessionToken();
   }
 
   /**
