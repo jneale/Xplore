@@ -16,4 +16,4 @@ When you write code:
 
 * Match the style of the file you are changing, and give a new function a JSDoc comment.
 * Don't load anything from a CDN. Since 5.02 every dependency is served from the instance.
-* Test by hand. The spec in `spec` is out of date and isn't run.
+* Test your change on your own instance before opening a pull request, and say what you checked.
