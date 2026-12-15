@@ -11,7 +11,6 @@ A toolkit for every ServiceNow developer.
 * Improved security: requests to the server are now checked against the user's session. If you are logged out, reload Xplore after logging back in.
 * Fixed a failed run leaving the timer running. The output now says why the request failed.
 * Added a notification when any other server call fails.
-* Fixed the node log link on Brazil.
 * Fixed the regular expression tester locking up on expressions that can match nothing, such as `a*`.
 * Fixed the regular expression tester showing "No match" on the server for those expressions.
 * The regular expression tester now shows the code for the expression, as a literal or a `new RegExp()` call.
