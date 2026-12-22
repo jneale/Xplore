@@ -1289,6 +1289,10 @@ $(function () {
   });
 
 
+  // Shared by the editor typing handler and setupTernServer.
+  var server;
+  var completeTimer;
+
   var is_mac = CodeMirror.keyMap.default == CodeMirror.keyMap.macDefault;
   var c_key = is_mac ? 'Cmd' : 'Ctrl';
   var def_shortcuts = {};
@@ -1470,17 +1474,32 @@ $(function () {
       snd_xplore_util.is_dirty = true;
     });
   
-    var server;
+    /**
+     * Show completion suggestions shortly after the user stops typing.
+     *
+     * @param {CodeMirror} editor - The editor.
+     */
+    function autoComplete(editor) {
+      if (!server || editor.state.completionActive) return;
+      clearTimeout(completeTimer);
+      completeTimer = setTimeout(function () {
+        if (!server || editor.state.completionActive) return;
+        server.complete(editor);
+      }, 200);
+    }
+
     cm.on("keyup", function (cm, event) {
+      var key = event.key || '';
       var keyCode = ('which' in event) ? event.which : event.keyCode;
       var ternTooltip = document.getElementsByClassName('CodeMirror-Tern-tooltip')[0];
-      if (keyCode == 190)
-        if (event.shiftKey)
-          return;
-        else if (server) {
-          server.complete(cm, server);
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+        // Complete while typing a name, after a dot, or after a digit.
+        if (/^[\w.$]$/.test(key) || (!key && ((keyCode >= 48 && keyCode <= 57) ||
+            (keyCode >= 65 && keyCode <= 90) || keyCode == 190))) {
+          autoComplete(cm);
         }
-      if (keyCode == 57 && window.event.shiftKey && ternTooltip)
+      }
+      if (keyCode == 57 && event.shiftKey && ternTooltip)
         $(ternTooltip).show();
       if (keyCode == 27 && ternTooltip)
         $(ternTooltip).hide();
@@ -1575,6 +1594,10 @@ $(function () {
 
   function setupTernServer(data) {
     var plugins = {};
+    if (typeof CodeMirror.TernServer !== 'function') {
+      snd_log('Completion is not available: CodeMirror Tern addon not found.');
+      return;
+    }
     server = new CodeMirror.TernServer({
       defs: [data, defaultJSAutocomplete()],
       plugins: plugins
@@ -1604,7 +1627,7 @@ $(function () {
       }
     });
     window.snd_xplore_editor.on("cursorActivity", function(cm) {
-      server.updateArgHints(cm);
+      if (server) server.updateArgHints(cm);
     });
   }
 
